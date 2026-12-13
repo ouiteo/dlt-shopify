@@ -240,6 +240,11 @@ def test_flat_files_follow_the_tables(shopify: FakeShopify, store: Store, monkey
     padded = {"padded": "SELECT id, image__url, (SELECT count(*) FROM missing) AS missing FROM collections"}
     assert store.write_flat(changes, padded, expected) == ["padded"]
     assert store.flat("padded", "id", "image__url", "missing")[0] == ("gone", None, 0)
+    # Without its id, a table that doesn't exist yet can't be taken for an empty one.
+    late = {
+        "late": "SELECT id, (SELECT count(*) FROM publications WHERE id = collections.id) AS found FROM collections"
+    }
+    assert store.write_flat(changes, late, {"publications": {"name": "VARCHAR"}}) == []
     assert store.write_flat({}, queries) == []
     assert in_step() and len(store.flat("collections", "id")) == 3
     schema = store.flat_table("collections").schema
