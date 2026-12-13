@@ -1,0 +1,27 @@
+name: Publish to PyPI
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # PyPI trusts this workflow in this environment, so there is no token to keep.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/dlt-shopify/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # A release shouldn't be built from anything another workflow could have cached.
+          enable-cache: false
+      - run: make version VERSION="${GITHUB_REF_NAME#v}"
+      - run: make build
+      - run: uv publish --trusted-publishing always

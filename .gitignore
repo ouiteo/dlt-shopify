@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+.env
+# dlt keeps credentials here
+.dlt/secrets.toml

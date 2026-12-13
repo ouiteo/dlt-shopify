@@ -1,0 +1,64 @@
+[project]
+name = "dlt-shopify"
+version = "0.1.0"
+description = "A dlt source for Shopify: small changes in one GraphQL page, large ones through bulk operations"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ouiteo", email = "tech@ouiteo.com" }]
+requires-python = ">=3.12"
+dependencies = [
+    "dlt[deltalake,filesystem]>=1.33",
+]
+keywords = ["dlt", "shopify", "elt", "delta lake", "graphql", "bulk operations"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Database",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+flat = ["duckdb>=2.0.1"]
+
+[project.urls]
+Source = "https://github.com/ouiteo/dlt-shopify"
+Issues = "https://github.com/ouiteo/dlt-shopify/issues"
+Releases = "https://github.com/ouiteo/dlt-shopify/releases"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "dlt-shopify[flat]",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# dlt.resource is typed loosely enough that strict mode flags every decorated function.
+disable_error_code = ["untyped-decorator"]
+
+[[tool.mypy.overrides]]
+module = "pyarrow.*"
+ignore_missing_imports = true
