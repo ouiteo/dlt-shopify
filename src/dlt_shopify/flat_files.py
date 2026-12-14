@@ -34,16 +34,18 @@ def write_flat_files(
     timestamps in UTC without a timezone, for Athena, and not dlt's own columns.
 
     A column that has only ever been null doesn't exist, and nor does a table that has never had a row. Give the
-    types of any a query relies on in columns, by table, and they read as null or empty until they do.
+    types of any a query relies on in columns, by table, and they read as null until they do. Include a table's
+    id only if it may never have a row: the table then reads as empty, rather than holding the query back.
 
     Call this once load_changes has finished, even if it had nothing left to load: the run before may have
     been killed between the two. Returns the names of the files written. A query is left out until every table
-    it reads exists or is in columns.
+    it reads exists or may be empty, and then runs when the last of them is loaded.
     """
     pipeline.sync_destination()
     changed = set(changes)
     expected = columns or {}
     resources = {str(table["name"]): table["resource"] for table in pipeline.schemas[SOURCE_NAME].data_tables()}
+    may_be_empty = {table for table, types in expected.items() if "id" in types}
     with (
         pipeline.destination_client(SOURCE_NAME) as client,
         tempfile.TemporaryDirectory() as spill,
@@ -55,7 +57,7 @@ def write_flat_files(
         due: dict[str, set[str]] = {}
         for name, query in queries.items():
             tables = _tables_read(db, query)
-            if missing := tables - resources.keys() - expected.keys():
+            if missing := tables - resources.keys() - may_be_empty:
                 logger.warning("Skipping %s: no table yet called %s", name, ", ".join(sorted(missing)))
             elif any(resources.get(table) in changed for table in tables):
                 due[name] = tables
