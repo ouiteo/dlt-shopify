@@ -6,6 +6,15 @@ from collections.abc import Iterator
 from typing import Any
 
 from dlt.sources.helpers.requests import Client
+from requests import HTTPError
+
+from dlt_shopify.exceptions import (
+    BulkOperationError,
+    MissingScopeError,
+    ShopifyError,
+    ShopUnavailableError,
+    ThrottledError,
+)
 
 # Telling child rows apart by __parentId relies on the ungrouped JSONL that 2026-01 and later return.
 API_VERSION = "2026-07"
@@ -27,10 +36,8 @@ NO_FREE_SLOT = {"OPERATION_IN_PROGRESS", "LIMIT_REACHED"}
 FINISHED = {"COMPLETED", "FAILED", "CANCELED", "EXPIRED"}
 MAX_POLL_SECONDS = 5.0
 THROTTLE_RETRIES = 5
-
-
-class ShopifyError(Exception):
-    pass
+# Payment Required for a frozen shop, Not Found for one that's closed, Locked for one Shopify has locked.
+SHOP_UNAVAILABLE = {402, 404, 423}
 
 
 class ShopifyClient:
@@ -44,15 +51,24 @@ class ShopifyClient:
     def graphql(self, query: str, variables: dict[str, Any] | None = None) -> Any:
         payload: dict[str, Any] = {"query": query, "variables": variables or {}}
         for attempt in range(THROTTLE_RETRIES + 1):
-            body = self.client.post(self.url, json=payload, headers=self.headers).json()
+            try:
+                body = self.client.post(self.url, json=payload, headers=self.headers).json()
+            except HTTPError as error:
+                if error.response is not None and error.response.status_code in SHOP_UNAVAILABLE:
+                    raise ShopUnavailableError(str(error)) from error
+                raise
             errors = body.get("errors")
             if not errors:
                 return body["data"]
+            codes = {error.get("extensions", {}).get("code") for error in errors if isinstance(error, dict)}
+            if "ACCESS_DENIED" in codes:
+                raise MissingScopeError(errors)
+            if "THROTTLED" not in codes:
+                raise ShopifyError(errors)
             # Throttling comes back as a 200, so dlt's client doesn't retry it.
-            if attempt == THROTTLE_RETRIES or not any("THROTTLED" in str(error) for error in errors):
-                break
-            time.sleep(2**attempt)
-        raise ShopifyError(errors)
+            if attempt < THROTTLE_RETRIES:
+                time.sleep(2**attempt)
+        raise ThrottledError(errors)
 
     def start_bulk_query(self, query: str) -> str | None:
         """Start a bulk query and return its operation id, or None when the app has no free slot for it."""
@@ -73,7 +89,7 @@ class ShopifyClient:
             time.sleep(delay)
             delay = min(delay * 1.5, MAX_POLL_SECONDS)
         if operation["status"] != "COMPLETED":
-            raise ShopifyError(operation)
+            raise BulkOperationError(operation)
         return operation["url"]  # type: ignore[no-any-return]
 
     def stream_jsonl(self, url: str, offset: int = 0) -> Iterator[tuple[int, dict[str, Any]]]:

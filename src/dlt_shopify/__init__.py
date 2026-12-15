@@ -16,11 +16,23 @@ from dlt.common.pipeline import LoadInfo
 from dlt.common.schema.typing import TCdcStrategyDict, TSimpleRegex
 from dlt.sources import DltResource
 
-from dlt_shopify.bulk import ShopifyClient, ShopifyError
+from dlt_shopify.bulk import ShopifyClient
 from dlt_shopify.entities import ENTITIES, NESTED_PAGE_SIZE, Child, Entity
+from dlt_shopify.exceptions import (
+    BulkOperationError,
+    MissingScopeError,
+    ShopifyError,
+    ShopUnavailableError,
+    ThrottledError,
+)
 
 __all__ = [
     "ENTITIES",
+    "BulkOperationError",
+    "MissingScopeError",
+    "ShopifyError",
+    "ShopUnavailableError",
+    "ThrottledError",
     "Change",
     "Changes",
     "Child",
@@ -197,10 +209,7 @@ def _find_changes(client: ShopifyClient, cursors: Mapping[str, Cursor], entities
         }
         try:
             rows = _fetch_page(client, entity, updated_since, added)
-        except ShopifyError as error:
-            # Scopes don't tell the whole story: Shopify guards some fields, such as a location's name, on their own.
-            if "ACCESS_DENIED" not in str(error):
-                raise
+        except MissingScopeError as error:
             logger.warning("Skipping %s: the app can't read all of it: %s", name, error)
             return
         if rows is None:

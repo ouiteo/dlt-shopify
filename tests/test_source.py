@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from math import ceil
 from pathlib import Path
@@ -5,19 +6,25 @@ from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
+import requests
 from dlt.destinations.impl.filesystem.filesystem import FilesystemClient
 from fakes import NEW, OLD, FakeShopify, Store
 
 import dlt_shopify
+import dlt_shopify.bulk
 from dlt_shopify import (
     ENTITIES,
     Change,
     Changes,
     Child,
+    MissingScopeError,
+    ShopifyError,
+    ShopUnavailableError,
+    ThrottledError,
     find_changes,
     shopify_source,
 )
-from dlt_shopify.bulk import ShopifyClient, ShopifyError
+from dlt_shopify.bulk import ShopifyClient
 
 
 @pytest.fixture
@@ -190,12 +197,42 @@ def test_an_entity_shopify_wont_fully_read_is_skipped(
 
     def graphql(self: ShopifyClient, query: str, variables: dict[str, Any] | None = None) -> Any:
         if query.startswith("{ locations"):
-            raise ShopifyError([denied])
+            raise MissingScopeError([denied])
         return shopify.graphql(query, variables)
 
     monkeypatch.setattr(ShopifyClient, "graphql", graphql)
     changes = store.sync(entities={name: ENTITIES[name] for name in ("collections", "locations")})
     assert list(changes.pages) == ["collections"]
+
+
+def _reply(status: int, errors: list[dict[str, Any]]) -> requests.Response:
+    response = requests.Response()
+    response.status_code, response._content = status, json.dumps({"errors": errors}).encode()
+    return response
+
+
+@pytest.mark.parametrize(
+    ("reply", "raised"),
+    [
+        (_reply(200, [{"message": "", "extensions": {"code": "ACCESS_DENIED"}}]), MissingScopeError),
+        (_reply(200, [{"message": "", "extensions": {"code": "THROTTLED"}}]), ThrottledError),
+        (_reply(200, [{"message": "Field doesn't exist"}]), ShopifyError),
+        (_reply(402, []), ShopUnavailableError),
+    ],
+)
+def test_the_client_names_what_went_wrong(
+    reply: requests.Response, raised: type[ShopifyError], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def post(*args: Any, **kwargs: Any) -> requests.Response:
+        reply.raise_for_status()
+        return reply
+
+    monkeypatch.setattr(dlt_shopify.bulk, "THROTTLE_RETRIES", 0)
+    client = ShopifyClient("test", "x")
+    monkeypatch.setattr(client.client, "post", post)
+    with pytest.raises(raised) as error:
+        client.graphql("{ shop { id } }")
+    assert type(error.value) is raised
 
 
 def test_fields_can_be_added_to_an_entity() -> None:
