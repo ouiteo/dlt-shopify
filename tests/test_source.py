@@ -1,6 +1,7 @@
 from dataclasses import replace
 from math import ceil
 from pathlib import Path
+from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
@@ -16,7 +17,7 @@ from dlt_shopify import (
     find_changes,
     shopify_source,
 )
-from dlt_shopify.bulk import ShopifyClient
+from dlt_shopify.bulk import ShopifyClient, ShopifyError
 
 
 @pytest.fixture
@@ -179,6 +180,22 @@ def test_entities_and_fields_follow_the_apps_scopes(shopify: FakeShopify, store:
     assert products and products.child is None
     products = ENTITIES["products"].for_scopes({"read_products", "read_publications"})
     assert products and products.child
+
+
+def test_an_entity_shopify_wont_fully_read_is_skipped(
+    shopify: FakeShopify, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shopify.scopes.append("read_inventory")
+    denied = {"message": "Access denied for name field.", "extensions": {"code": "ACCESS_DENIED"}}
+
+    def graphql(self: ShopifyClient, query: str, variables: dict[str, Any] | None = None) -> Any:
+        if query.startswith("{ locations"):
+            raise ShopifyError([denied])
+        return shopify.graphql(query, variables)
+
+    monkeypatch.setattr(ShopifyClient, "graphql", graphql)
+    changes = store.sync(entities={name: ENTITIES[name] for name in ("collections", "locations")})
+    assert list(changes.pages) == ["collections"]
 
 
 def test_fields_can_be_added_to_an_entity() -> None:
