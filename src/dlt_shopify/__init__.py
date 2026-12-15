@@ -18,9 +18,21 @@ from dlt.sources import DltResource
 
 from dlt_shopify.bulk import ShopifyClient
 from dlt_shopify.entities import ENTITIES, NESTED_PAGE_SIZE, Child, Entity
+from dlt_shopify.exceptions import (
+    BulkOperationError,
+    MissingScopeError,
+    ShopifyError,
+    ShopUnavailableError,
+    ThrottledError,
+)
 
 __all__ = [
     "ENTITIES",
+    "BulkOperationError",
+    "MissingScopeError",
+    "ShopifyError",
+    "ShopUnavailableError",
+    "ThrottledError",
     "Change",
     "Changes",
     "Child",
@@ -195,7 +207,11 @@ def _find_changes(client: ShopifyClient, cursors: Mapping[str, Cursor], entities
             "shape": entity.shape,
             "only": sorted(only),
         }
-        rows = _fetch_page(client, entity, updated_since, added)
+        try:
+            rows = _fetch_page(client, entity, updated_since, added)
+        except MissingScopeError as error:
+            logger.warning("Skipping %s: the app can't read all of it: %s", name, error)
+            return
         if rows is None:
             operation_id = client.start_bulk_query(entity.bulk_query(updated_since, added))
             if operation_id is None:
