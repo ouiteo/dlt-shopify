@@ -52,6 +52,10 @@ class Entity:
     only: frozenset[str] | None = None
     # How far back the first sync goes, as a UTC time such as 2026-01-31T00:00:00Z. Everything, when it's None.
     start: str | None = None
+    # Shopify can stop returning a record without it being deleted. This keeps those when changed fields mean
+    # syncing it all again, with nulls in any new ones. That takes more memory than replacing the table. Only for
+    # entities filtered by updated_at.
+    keep_unreturned: bool = False
 
     def __post_init__(self) -> None:
         if not self.filtered and (self.only is not None or self.start):
@@ -129,6 +133,8 @@ ORDERS = Entity(
     scope="read_orders",
     args="sortKey: UPDATED_AT",
     deleted_event="ORDER",
+    # An app without read_all_orders only gets the last 60 days.
+    keep_unreturned=True,
     fields=f"""
         id name createdAt updatedAt processedAt cancelledAt
         displayFinancialStatus displayFulfillmentStatus sourceName publication {{ id }}

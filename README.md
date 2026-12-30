@@ -27,6 +27,7 @@ It needs Admin API 2026-01 or later, and writes [Delta](https://delta.io) tables
 - **Nested results in their own tables,** such as `orders__line_items` and `collections__products`, keyed on `(parent_id, id)`.
 - **Only what the app can read.** Entities and fields it has no scope for are skipped.
 - **New fields reach old rows.** Change what an entity asks for and it syncs again from the start.
+- **Old orders are kept.** Without `read_all_orders`, Shopify only returns the last 60 days. Older orders you've already synced stay when you change the fields, with nulls in the new ones. Set `keep_unreturned` for the same on another entity.
 
 ## Choosing what to sync
 

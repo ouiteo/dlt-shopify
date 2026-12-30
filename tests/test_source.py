@@ -374,3 +374,31 @@ def test_a_changed_query_syncs_everything_again(shopify: FakeShopify, store: Sto
     more = {"collections": replace(collections, fields=collections.fields + " templateSuffix")}
     assert len(store.sync(entities=more).pages["collections"]["rows"]) == 3 + 4
     assert store.sync(entities=more) == ({}, {}, [])
+
+
+@pytest.mark.parametrize("fits_on_page", [True, False])
+def test_rows_shopify_no_longer_returns_survive_a_changed_query(
+    shopify: FakeShopify, store: Store, fits_on_page: bool
+) -> None:
+    shopify.fits_on_page = fits_on_page
+    collections = replace(ENTITIES["collections"], keep_unreturned=True)
+    store.sync(entities={"collections": collections})
+
+    # Shopify says when a record is deleted, but not when it's too old for the app to read.
+    del shopify.members["gone"], shopify.updated_at["gone"]
+    shopify.delete_collection("new")
+    shopify.collection("sale", ["sock"], NEW)
+    shopify.fields = {"handle": "h"}
+    changed = replace(collections, fields=collections.fields + " templateSuffix")
+    store.sync(entities={"collections": changed})
+    assert store.rows("collections", "id", "handle") == [("gone", None), ("sale", "h")]
+    assert store.members() == [("gone", "scarf"), ("sale", "sock")]
+
+    # It has caught up, so the next sync has nothing to do.
+    shopify.fits_on_page = True
+    shopify.deleted = []
+    assert store.sync(entities={"collections": changed}) == ({}, {}, [])
+
+
+def test_orders_are_kept_because_shopify_stops_returning_old_ones() -> None:
+    assert ENTITIES["orders"].keep_unreturned
