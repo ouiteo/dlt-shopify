@@ -192,11 +192,14 @@ def _find_changes(client: ShopifyClient, cursors: Mapping[str, Cursor], entities
             logger.warning("Skipping %s: the app doesn't have the %s scope", name, declared.scope)
             return
         cursor = cursors.get(name)
+        updated_since = cursor["updated_since"] if cursor else entity.start
         if cursor and cursor.get("shape") != entity.shape:
             # Rows that haven't changed would never get a new field, so sync it all again.
             logger.info("Syncing all of %s: its query has changed", name)
-            cursor = None
-        updated_since = cursor["updated_since"] if cursor else entity.start
+            updated_since = entity.start
+            if not entity.keep_unreturned:
+                # Without a cursor, what comes back replaces the table rather than being merged into it.
+                cursor = None
         only = entity.only or frozenset()
         known = set(cursor["only"]) if cursor else set()
         added = only - known
@@ -319,7 +322,7 @@ def _resource(
         if saved and saved["operation_id"] == progress["operation_id"]:
             progress.update(saved)
         resumed = bool(progress["offset"])
-        # Parents whose children are all in this change, or are all gone.
+        # Parents whose children are all in this change, or are all gone. Only those that could have lost any.
         synced_parents = [*deleted, *progress["synced_parents"]]
         if "operation_id" in change:
             lines: Iterable[dict[str, Any]] = _next_part(client, progress, part_bytes)
@@ -380,7 +383,10 @@ def _resource(
                     # Where it is in a bulk file, which holds even when a retry starts partway through.
                     row["position"] = progress["offset"] or index
             elif cursor and child and not child.filtered and not all_children:
-                synced_parents.append(row["id"])
+                # When it's all synced again, only parents changed since the cursor can have lost a child. Listing
+                # the rest would take more memory than their rows do.
+                if line.get("updatedAt", cursor["updated_since"]) >= cursor["updated_since"]:
+                    synced_parents.append(row["id"])
             table = child_table if parent_id else entity.name
             batches[table].append(row)
             if len(batches[table]) >= BATCH_SIZE:

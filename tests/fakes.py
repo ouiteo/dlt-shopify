@@ -26,6 +26,8 @@ class FakeShopify:
         self.members: dict[str, list[str]] = {}
         self.channels = ["online_store"]
         self.deleted: list[str] = []
+        # Fields every collection has.
+        self.fields: dict[str, str] = {}
         self.bulk_query = ""
         self.jobs = self.lines_read = 0
         self.slots_taken = False
@@ -76,6 +78,7 @@ class FakeShopify:
                 "node": {
                     "id": name,
                     "updatedAt": self.updated_at[name],
+                    **self.fields,
                     "products": {"edges": [{"node": {"id": member}} for member in members]},
                 }
             }
